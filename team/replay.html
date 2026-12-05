@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>足球战术回放</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #111a17; color: #edf4f0; }
+  main { max-width: 880px; margin: 2rem auto; padding: 0 1rem; }
+  header, nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  h1 { font-size: clamp(1.3rem,4vw,2rem); margin: .5rem 0; }
+  p { margin: .5rem 0; color: #bfcec3; }
+  canvas { border: 1px solid #416250; border-radius: 8px; display: block; width: 100%; height: auto; margin: 1rem 0; }
+  nav { justify-content: flex-start; }
+  button { font: inherit; background: #203d2f; border: 1px solid #4f8068; border-radius: 6px; color: inherit; padding: .45rem .85rem; cursor: pointer; }
+  input { flex: 1; min-width: 8rem; accent-color: #78ca9a; }
+  output { font-variant-numeric: tabular-nums; }
+  #event { min-height: 1.25em; }
+</style>
+<main>
+  <header><h1>足球战术回放</h1><p id="scenario"></p></header>
+  <canvas width="900" height="600" aria-label="球员和球的场上位置"></canvas>
+  <nav>
+    <button type="button" id="toggle">播放</button>
+    <input id="frame" type="range" min="0" value="0" aria-label="回放时间">
+    <output id="clock"></output>
+  </nav>
+  <p id="event" aria-live="polite"></p>
+</main>
+<script id="payload" type="application/json">REPLAY_PAYLOAD</script>
+<script>
+  const {replay, pitch, rules, pattern, policy_a, policy_b} = JSON.parse(document.querySelector("#payload").textContent);
+  const labels = {progression:"推进",pressing:"压迫",transition:"攻守转换",shooting:"射门机会",custom:"自定义"};
+  const policies = {direct:"直追",support:"接应"};
+  const events = {goal_A:"A 方进球",goal_B:"B 方进球",out:"出界",timeout:"超时",
+    pass_A:"A 方传球",pass_B:"B 方传球",shot_A:"A 方射门",shot_B:"B 方射门",
+    receive_A:"A 方接球",receive_B:"B 方接球",interception_A:"A 方拦截",interception_B:"B 方拦截",
+    turnover_A:"A 方抢断",turnover_B:"B 方抢断",contested_ball:"双方争球"};
+  document.querySelector("#scenario").textContent = `${labels[pattern] || pattern} · A ${policies[policy_a]} / B ${policies[policy_b]}`;
+  const canvas = document.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const slider = document.querySelector("#frame");
+  const toggle = document.querySelector("#toggle");
+  const time = document.querySelector("#clock");
+  const eventText = document.querySelector("#event");
+  const margin = 28;
+  slider.max = replay.frames.length;
+  const focalLength = canvas.width - margin * 2;
+  const focalWidth = canvas.height - margin * 2;
+  const sx = x => margin + x / pitch.length * focalLength;
+  const sy = y => margin + y / pitch.width * focalWidth;
+  let timer;
+
+  function line(x, y, ex, ey) {
+    ctx.beginPath(); ctx.moveTo(sx(x), sy(y)); ctx.lineTo(sx(ex), sy(ey)); ctx.stroke();
+  }
+
+  function draw() {
+    const index = Number(slider.value);
+    const frame = replay.frames[index - 1];
+    const state = frame ? frame.state : replay.initial;
+    ctx.fillStyle = "#193827";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let stripe = 0; stripe < 10; stripe += 2) {
+      ctx.fillStyle = "#20432f";
+      ctx.fillRect(margin + stripe * focalLength / 10, margin, focalLength / 10, focalWidth);
+    }
+    ctx.strokeStyle = "#9ab9a4";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(margin, margin, focalLength, focalWidth);
+    line(pitch.length / 2, 0, pitch.length / 2, pitch.width);
+    ctx.beginPath();
+    ctx.arc(sx(pitch.length / 2), sy(pitch.width / 2), 9.15 / pitch.length * focalLength, 0, 2 * Math.PI);
+    ctx.stroke();
+    for (const x of [0, pitch.length]) {
+      ctx.lineWidth = 5;
+      line(x, (pitch.width - rules.goal_width) / 2, x, (pitch.width + rules.goal_width) / 2);
+    }
+    for (const [key, color] of [["a","#63c1ff"],["b","#ff8d80"]]) {
+      state[key].forEach(({position}, i) => {
+        const x = sx(position[0]), y = sy(position[1]);
+        ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+        ctx.fillStyle = "#112623";
+        ctx.font = "bold 11px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(String(i + 1), x, y);
+      });
+    }
+    const [bx, by] = state.ball.position;
+    ctx.beginPath(); ctx.arc(sx(bx), sy(by), 4.5, 0, 2 * Math.PI);
+    ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = "#15241b"; ctx.lineWidth = 1; ctx.stroke();
+    time.value = `${(index * pitch.time_step).toFixed(1)} 秒`;
+    eventText.textContent = frame?.events.map(event => events[event] || event).join(" · ") || " ";
+  }
+
+  function stop() {
+    clearInterval(timer);
+    timer = undefined;
+    toggle.textContent = "播放";
+  }
+  toggle.addEventListener("click", () => {
+    if (timer) { stop(); return; }
+    if (Number(slider.value) === replay.frames.length) slider.value = 0;
+    toggle.textContent = "暂停";
+    draw();
+    timer = setInterval(() => {
+      slider.value = Number(slider.value) + 1;
+      draw();
+      if (Number(slider.value) === replay.frames.length) stop();
+    }, pitch.time_step * 1000);
+  });
+  slider.addEventListener("input", draw);
+  draw();
+</script>
+</html>

@@ -1,6 +1,7 @@
 """Tactical episode replays and paired candidate comparisons."""
 
 import argparse
+from collections import Counter
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -56,6 +57,7 @@ def compare(config, rules, groups):
     """Paired comparisons with a cluster of scenarios per independent seed."""
     grouped = []
     total = 0
+    distribution = Counter()
     for initials in groups:
         pairs = []
         for side, initial in initials:
@@ -63,6 +65,9 @@ def compare(config, rules, groups):
             support = play(config, rules, initial, "support" if side == "A" else "direct",
                            "support" if side == "B" else "direct")
             pairs.append([metrics(direct, side), metrics(support, side)])
+            terminal = support["result"]
+            status = terminal if terminal in ("timeout", "out") else "scored" if outcome(support, side) == 1 else "conceded"
+            distribution[status] += 1
         if not pairs:
             raise ValueError("a seed group must contain at least one scenario")
         grouped.append(np.mean(pairs, axis=0))
@@ -71,7 +76,8 @@ def compare(config, rules, groups):
         raise ValueError("at least one seed group is required")
     matrix = np.asarray(grouped)
     names = ("net_goals", "goals_for", "goals_against", "recoveries", "possessed_frame_share")
-    output = {"scenarios": total, "seed_groups": len(grouped)}
+    output = {"scenarios": total, "seed_groups": len(grouped),
+              "support_outcomes": dict(sorted(distribution.items()))}
     for i, name in enumerate(names):
         means = matrix[:, :, i].mean(axis=0)
         output[name] = {"direct": float(means[0]), "support": float(means[1]),
