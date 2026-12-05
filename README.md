@@ -68,4 +68,18 @@ observations, reward_a, terminated, truncated, info = env.step([1, 0], [-1, 0])
 | 简化 HJI | 默认网格在全部网格点的最大绝对误差为 0.037186 米 |
 | 贪心 A 对近似到达 B | 默认 100 个种子中 A 胜 15、B 胜 82、平 3。结果描述固定基准的交叉对抗 |
 
-PPO、PSRO 和动态空间价值场对应后续 M4–M6。上述实验支持物理规则与参考求解器的校验，二维连续动作占据博弈的均衡还需要后续验证。
+## M4 · 连续动作自博弈
+
+CPU 上用双方独立 Actor 和学习 A 方期望收益的集中式 Critic。使用完整回合终局回报，折扣因子为 1。检查点含模型、优化器、配置、回合采样状态和随机数状态。
+
+```sh
+python -m pip install -r requirements-learning.txt
+make test
+export PYTHONPATH="$PWD/build${PYTHONPATH:+:$PYTHONPATH}"
+python -m learning.run train runs/m4.pt --iterations 40 --episodes 32
+python -m learning.run train runs/m4.pt --resume --iterations 5
+python -m learning.run evaluate runs/m4.pt --split validation --games 200
+python -m learning.run evaluate runs/m4.pt --split test --games 200
+```
+
+训练使用 1000000 及以上的初态种子，固定验证集从 1000 开始，独立测试集从 3000 开始。评估同一初态下轮换受测策略的角色，报告胜负平、净胜收益和配对初态的 Hoeffding 区间；区间按独立初态抽样的假设解释。对一维参考树，把横向动作分箱为三个离散指令，计算固定策略对的收益及两侧精确最佳响应界。该响应检查仅适用于参考树和分箱策略。
