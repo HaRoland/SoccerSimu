@@ -47,7 +47,7 @@ def response(config_path, candidates, weights, role, seed, iterations, episodes)
 
 def statistics(values, low, high):
     mean = float(values.mean())
-    radius = (high - low) * np.sqrt(np.log(40) / (2 * len(values)))
+    radius = float((high - low) * np.sqrt(np.log(40) / (2 * len(values))))
     return {"mean": mean, "ci95": [max(low, mean - radius), min(high, mean + radius)]}
 
 

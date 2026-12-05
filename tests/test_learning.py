@@ -52,3 +52,27 @@ class LearningTests(unittest.TestCase):
             self.assertTrue(torch.equal(original, copied))
         for original, unused in zip(rows[0].model.actor_b.parameters(), rows[1].model.actor_b.parameters()):
             self.assertTrue(torch.equal(original, unused))
+
+    def test_field_preserves_state_and_probability_mass(self):
+        import numpy as np
+        import torch
+
+        from learning.field import field_samples, fit_field, scenario, target_grid
+        from learning.ppo import Trainer
+        from learning.psro import snapshot
+
+        torch.set_num_threads(1)
+        trainer = Trainer("config.txt")
+        config = trainer.env.config
+        state = scenario(config, 3100, 1, (0, 0), (0, 0))
+        center = state.target.center.x, state.target.center.y
+        policy = snapshot(trainer.model)
+        pool = [policy], [policy], [1.0], [1.0]
+        points = target_grid(config, 2, 2)
+        empirical = field_samples(config, state, points, pool, 2, 211)
+        np.testing.assert_array_equal(empirical, np.tile([0, 1, 0], (4, 1)))
+        self.assertEqual(center, (state.target.center.x, state.target.center.y))
+        checker = np.array([True, False, False, True])
+        prediction = fit_field(points, empirical[checker], checker, 211)
+        np.testing.assert_allclose(prediction.sum(axis=1), 1, atol=1e-6)
+        self.assertTrue(np.all(prediction[:, 1] > 0.9))

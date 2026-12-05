@@ -91,3 +91,11 @@ python -m learning.psro runs/m4.pt runs/m5.pt --rounds 2 --oracle-iterations 5 -
 ```
 
 A 和 B 各维护一个冻结策略池。在固定初态上交叉对战，求收益矩阵的混合策略。每局开始按混合权重抽取冻结对手，分别训练 A、B 的新近似响应并加入策略池。最终用额外训练的响应与池内混合策略在独立初态上比较。报告中的矩阵鞍点间隙只衡量池内有限博弈；测试集响应增益受训练预算和抽样误差影响。
+
+## M6 · 动态空间价值场
+
+```sh
+python -m learning.field runs/m5.pt runs/field.csv --png runs/field.png --cols 8 --rows 6 --trials 32
+```
+
+固定球员初态，扫描候选目标中心。用池内混合策略独立抽取每局双方策略，拟合胜、平、负三种概率，再用另一组轨迹核对。棋盘格交替留出目标位置，CSV 同时记录拟合概率、独立蒙特卡洛概率和逐点区间。价值为 A 胜率减 B 胜率。区间覆盖 0 时保留空间优势不确定性。结果描述指定策略池与指定初态；可用 `--velocity-a`、`--velocity-b` 和 `--remaining` 重新计算反事实局面。
