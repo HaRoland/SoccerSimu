@@ -58,10 +58,6 @@ class SelfPlay(nn.Module):
         self.actor_a, self.actor_b = Actor(), Actor()
         self.value = nn.Sequential(network(1), nn.Tanh())
 
-    def sample(self, a, b, generator):
-        return self.actor_a.sample(a, generator), self.actor_b.sample(b, generator)
-
-
 class Trainer:
     def __init__(self, config_path, settings=Settings()):
         self.config_path = Path(config_path)
@@ -77,17 +73,20 @@ class Trainer:
         self.iteration = 0
 
     @torch.no_grad()
-    def collect(self):
+    def collect(self, role=None, opponent_factory=None):
         transitions, returns, results = [], [], []
         for _ in range(self.settings.episodes):
             # Reserve 0..999999 for fixed validation and test suites.
             seed = int(self.scenarios.integers(1_000_000, 2**32))
             obs, _ = self.env.reset(seed=seed)
+            opponent = opponent_factory(self.scenarios) if opponent_factory is not None else None
             trajectory = []
             done = False
             while not done:
                 a, b = torch.from_numpy(obs["A"]), torch.from_numpy(obs["B"])
-                raw_a, raw_b = self.model.sample(a, b, self.rng)
+                actor_a = opponent if role == "B" else self.model.actor_a
+                actor_b = opponent if role == "A" else self.model.actor_b
+                raw_a, raw_b = actor_a.sample(a, self.rng), actor_b.sample(b, self.rng)
                 trajectory.append((a, b, raw_a, raw_b))
                 obs, reward, done, _, _ = self.env.step(raw_a.tanh().numpy(), raw_b.tanh().numpy())
             transitions.extend(trajectory)
@@ -96,8 +95,10 @@ class Trainer:
         batch = tuple(torch.stack(column) for column in zip(*transitions))
         return batch, torch.tensor(returns, dtype=torch.float32), results
 
-    def update(self):
-        (a, b, raw_a, raw_b), returns, results = self.collect()
+    def update(self, *, role=None, opponent_factory=None):
+        if role not in (None, "A", "B") or (role is None) != (opponent_factory is None):
+            raise ValueError("best response requires an actor role and an opponent sampler")
+        (a, b, raw_a, raw_b), returns, results = self.collect(role, opponent_factory)
         with torch.no_grad():
             old_a = self.model.actor_a.score(a, raw_a)
             old_b = self.model.actor_b.score(b, raw_b)
@@ -114,7 +115,8 @@ class Trainer:
                 loss_a = clipped_loss(self.model.actor_a.score(a[idx], raw_a[idx]), old_a[idx], advantage[idx])
                 loss_b = clipped_loss(self.model.actor_b.score(b[idx], raw_b[idx]), old_b[idx], -advantage[idx])
                 value = self.model.value(a[idx]).squeeze(-1)
-                loss = loss_a + loss_b + 0.5 * (value - returns[idx]).square().mean()
+                actor_loss = {"A": loss_a, "B": loss_b, None: loss_a + loss_b}[role]
+                loss = actor_loss + 0.5 * (value - returns[idx]).square().mean()
                 if not torch.isfinite(loss):
                     raise FloatingPointError("non-finite PPO loss")
                 self.optimizer.zero_grad()
