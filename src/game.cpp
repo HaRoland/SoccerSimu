@@ -87,13 +87,16 @@ Vec2 predict(const PlayerState& p, Action a, const PlayerParams& params, double 
     return limit(p.velocity + (dt * params.maxAcceleration) * limit(a, 1), params.maxSpeed);
 }
 
+double sweptDistance(Vec2 relative, Vec2 delta) {
+    const double lengthSquared = dot(delta, delta);
+    const double t = lengthSquared > 0 ? clamp(-dot(relative, delta) / lengthSquared, 0, 1) : 0;
+    return norm(relative + t * delta);
+}
+
 void resolveContact(Vec2 relative, double radius, double dt,
                     const VelocityDomain& a, const VelocityDomain& b,
                     Vec2 predictedA, Vec2 predictedB, Vec2& va, Vec2& vb) {
-    const Vec2 delta = dt * (va - vb);
-    const double lengthSquared = dot(delta, delta);
-    const double t = lengthSquared > 0 ? clamp(-dot(relative, delta) / lengthSquared, 0, 1) : 0;
-    if (norm(relative + t * delta) >= radius) return;
+    if (sweptDistance(relative, dt * (va - vb)) >= radius) return;
 
     // The separating plane at the start of the step prevents swept overlap.
     const Vec2 normal = unit(relative);
@@ -292,6 +295,58 @@ Action baselineAction(Baseline baseline, const GameState& s, const GameConfig& c
         else low = mid;
     }
     return unit(offset - high * me.velocity);
+}
+
+std::vector<PlayerState> advancePlayers(const std::vector<PlayerState>& players,
+                                        const std::vector<Action>& actions,
+                                        const std::vector<PlayerParams>& params,
+                                        const GameConfig& c) {
+    validate(c);
+    if (players.empty() || players.size() != actions.size() || players.size() != params.size())
+        throw std::invalid_argument("one action and parameter set per player are required");
+    const double dt = c.timeStep;
+    std::vector<VelocityDomain> domains;
+    std::vector<Vec2> velocities;
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        if (!valid(params[i]) || !validPlayer(players[i], params[i], c) || !finite(actions[i]))
+            throw std::invalid_argument("invalid player state or action");
+        domains.push_back(domain(players[i].position, params[i], c));
+        velocities.push_back(domains[i].project(predict(players[i], actions[i], params[i], dt)));
+        for (std::size_t j = 0; j < i; ++j) {
+            if (norm(players[i].position - players[j].position) + 1e-10 <
+                params[i].bodyRadius + params[j].bodyRadius)
+                throw std::invalid_argument("players overlap at the start of the step");
+        }
+    }
+
+    bool clear = false;
+    for (int pass = 0; pass < 16 && !clear; ++pass) {
+        clear = true;
+        for (std::size_t i = 0; i < players.size(); ++i) {
+            for (std::size_t j = 0; j < i; ++j) {
+                const Vec2 relative = players[i].position - players[j].position;
+                const double radius = params[i].bodyRadius + params[j].bodyRadius;
+                if (sweptDistance(relative, dt * (velocities[i] - velocities[j])) + 1e-10 >= radius)
+                    continue;
+                clear = false;
+                const Vec2 vi = velocities[i];
+                const Vec2 vj = velocities[j];
+                resolveContact(relative, radius, dt, domains[i], domains[j], vi, vj,
+                               velocities[i], velocities[j]);
+            }
+        }
+    }
+    // A finite projection budget preserves determinism. Zero motion is feasible
+    // if a dense chain of simultaneous contacts does not settle within it.
+    if (!clear) std::fill(velocities.begin(), velocities.end(), Vec2{0, 0});
+
+    auto next = players;
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        next[i].velocity = velocities[i];
+        const Vec2 p = players[i].position + dt * velocities[i];
+        next[i].position = {clamp(p.x, 0, c.pitchLength), clamp(p.y, 0, c.pitchWidth)};
+    }
+    return next;
 }
 
 const char* name(TerminalReason reason) {

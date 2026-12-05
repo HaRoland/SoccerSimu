@@ -45,6 +45,10 @@ std::vector<double> getObservation(const GameState& state, const GameConfig& con
                                    bool isPlayerA);
 Action baselineAction(Baseline baseline, const GameState& state, const GameConfig& config,
                       bool isPlayerA, std::mt19937& rng);
+std::vector<PlayerState> advancePlayers(const std::vector<PlayerState>& players,
+                                        const std::vector<Action>& actions,
+                                        const std::vector<PlayerParams>& params,
+                                        const GameConfig& config);
 const char* name(TerminalReason reason);
 }
 #endif

@@ -17,6 +17,7 @@ PYBIND11_MODULE(space_core, m) {
         .def_readwrite("max_acceleration", &PlayerParams::maxAcceleration)
         .def_readwrite("body_radius", &PlayerParams::bodyRadius);
     py::class_<PlayerState>(m, "PlayerState")
+        .def(py::init([](Vec2 p, Vec2 v) { return PlayerState{p, v, 0}; }))
         .def_readwrite("position", &PlayerState::position)
         .def_readwrite("velocity", &PlayerState::velocity)
         .def_readwrite("hold_frames", &PlayerState::holdFrames);
@@ -61,6 +62,7 @@ PYBIND11_MODULE(space_core, m) {
     });
     m.def("reset", &reset);
     m.def("step", &step);
+    m.def("advance_players", &advancePlayers);
     m.def("observation", &getObservation);
     m.def("baseline_action", &baselineAction);
 }
